@@ -1,6 +1,6 @@
 # BOOOM: Black-box Optimization over Orthonormal Manifolds
 
-**BOOOM** (*Black-box Optimization over Orthonormal Manifolds*) is a general-purpose global optimization method for **orthonormal matrix estimation** for  **arbitary objective functions** including non-convex, multi-modal, non-differentiable objectives.
+**BOOOM** (*Black-box Optimization over Orthonormal Manifolds*) is a general-purpose global optimization method for **orthonormal matrix estimation** for  **arbitary objective functions** including non-convex, multi-modal, non-differentiable objectives .
 
 BOOOM performs optimization **directly on the Stiefel manifold**, ensuring feasibility (orthonormal columns) at every iteration, and leverages **Recursive Modified Pattern Search (RMPS)** to enable restart-based global exploration without requiring gradient or Hessian information.
 
