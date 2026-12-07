@@ -1,8 +1,8 @@
 # BOOOM: Black-box Optimization over Orthonormal Manifolds
 
-**BOOOM** (*Black-box Optimization over Orthonormal Manifolds*) is a general-purpose global optimization method for **orthonormal matrix estimation** for  **arbitary objective functions** including non-convex, multi-modal, non-differentiable objectives .
+**BOOOM** (*Black-box Optimization over Orthonormal Manifolds*) is a general-purpose derivative-free method for **orthonormal matrix estimation**. It accepts user-specified objectives, including nonconvex, multimodal, and nondifferentiable functions.
 
-BOOOM performs optimization **directly on the Stiefel manifold**, ensuring feasibility (orthonormal columns) at every iteration, and leverages **Recursive Modified Pattern Search (RMPS)** to enable restart-based global exploration without requiring gradient or Hessian information.
+BOOOM performs optimization **directly on the Stiefel manifold**. Givens rotations preserve orthonormality at every iteration, and step-size refinement and restarts draw on **Recursive Modified Pattern Search (RMPS)**.
 
 ---
 
@@ -32,8 +32,8 @@ BOOOM/
 - **Penalty-agnostic**  
   Supports user-defined penalties, including convex and nonconvex penalties.
 
-- **Global exploration**  
-  Built-in restart and step-size reset mechanisms help escape poor local minima.
+- **Step-size restarts**  
+  Each new run starts from the preceding solution with the initial polling angle restored.
 
 - **Parallelizable**  
   Candidate directions within an iteration can be evaluated independently.
@@ -108,7 +108,7 @@ $$
 
 ### 🔍 Interpretation of the objective
 
-- f(U) ∈ [−1, 1] measures how confidently the model predicts the true class relative to competing classes.  
+- f(U) ∈ [−1, 0] measures how confidently the model predicts the true class relative to competing classes.  
 - Minimizing f(U):
   - finds adversarial transformations that suppress the true class  
   - reveals worst-case behavior of the model under structured perturbations  
@@ -140,16 +140,13 @@ This example highlights how BOOOM can serve as a general optimization engine for
 
 ##   Method Overview
 
-### Geometry-preserving reparameteriation
+### Geometry-preserving parametrization
 
-BOOOM reparameterizes the Stiefel manifold using Givens rotations, converting manifold constrained optimization into a bounded search over rotation angles. 
+Products of Givens rotations reach every frame in the connected component of the starting frame $Q_0$. For $p>d$, this is all of $\mathrm{St}(p,d)$. For $p=d$, rotations preserve the determinant sign. To search both components, run BOOOM from $Q_0$ and from $Q_0$ with one column sign reversed, and retain the better result.
 
-Starting from a fixed orthonormal base matrix $Q_0 ∈ St(p,d)$, any point on $\mathrm{St}(p,d)$ can be reached by premultiplying a finite sequence of Givens rotations,
-each rotating two coordinate axes by an angle  $𝜃 ∈ (0, \pi)$.
+At the current frame $Q$ and polling angle $s>0$, BOOOM evaluates the **candidate solutions**
 
-BOOOM represents **candidate solutions** as
-
-$$Q_{new}= R_{ij}(\theta)Q_0,   1 \leq i < j \leq p$$
+$$R_{ij}(\pm s)Q, \qquad 1\le i<j\le p$$
 
 <p align="center">
   <img src="figures/Fermis_principle_constraint.jpg" width="70%">
@@ -177,17 +174,9 @@ This parameterization:
 - Converts manifold constraints into bounded scalar parameters
 
 
-### Optimization via Recursive Modified Pattern Search (RMPS)
+### Givens polling and step-size refinement
 
-Once parameterized, BOOOM performs optimization using Recursive Modified Pattern Search (RMPS), a derivative-free global optimization algorithm.
-RMPS explores the rotation parameters by:
-
-- Evaluating coordinate-wise perturbations of rotation angles
-- Recursively refining promising directions via step size reduction
-- Parallel local searches in parameter space
-
-
-The objective function is evaluated only at matrices on the Stiefel manifold generated via rotations.
+At each poll, BOOOM evaluates both signed rotations in every row plane of the current frame. These objective evaluations can run in parallel. BOOOM accepts the best trial if it strictly improves the objective. A small decrease, including zero, can trigger a reduction in the polling angle. Each new run restores the initial angle.
 
 
 <p align="center">
@@ -197,9 +186,11 @@ The objective function is evaluated only at matrices on the Stiefel manifold gen
 ##  Theoretical Guarantees
 
 
-### Global convergence of BOOOM (restart-based)
+### First-order stationarity
 
-Under mild regularity conditions on the objective function—specifically boundedness and continuity on the Stiefel manifold, together with local smoothness and second-order sufficiency near a global minimizer—BOOOM is guaranteed to achieve global convergence in probability. These guarantees do not rely on convexity and do not require gradient or Hessian information. Global exploration is achieved through restart-based derivative-free search over a compact rotation-parameter domain, enabling BOOOM to escape poor local minima even for highly non-convex objectives. 
+For a differentiable objective, suppose that polling a fixed frame in every row plane, in both directions, gives no improvement at any angle in a geometric sequence tending to zero. Then the Riemannian gradient at that frame is zero.
+
+For a continuously differentiable objective whose derivatives along the tested rotations have a common Lipschitz bound, the paper also gives finite-poll bounds under exact evaluations. One complete poll bounds the gradient norm at the frame polled using the tested angle and the observed decrease. Over a sequence of complete polls, the corresponding bound applies to the smallest gradient norm among the frames polled. 
 
 
 ---
@@ -213,7 +204,7 @@ where $M_1,\ldots,M_d \succeq 0\$ for $\(p>d\)$, $Q=[q_1 \ \cdots \ q_d]\in ℝ^
 
 Simulations are performed for two settings with $Q$:  $p\times d$ ∈ {($20\times 10$), ($50\times 40$)}. For each case, each matrix $M_i$ is $p\times p$.
 
-The maximum value of objective funtion (Heterogeneous quadratic form) is summarized below.
+The figure compares the original objective attained by BOOOM and by the orthonormal frame recovered from the SDP relaxation using QR orthogonalization.
 
 <p align="center">
   <img src="figures/Boxplots_HQF.png" width="85%">
@@ -227,7 +218,7 @@ This simulation study evaluates the performance of BOOOM and three algorithms fo
 
 $$\min \Vert {L}\Vert_* + \lambda \Vert {S}\Vert_1, \text{ such that } {X} = {L} + {S}$$
 
-$X = L + S$ where $X_{n\times p}$ is the original data,  $L_{n\times p}$ is low rank approximation with rank $d$ and $S_{n\times p}$ is a sparse matrix.
+Here $X=L+S$, with a rank-$d$ signal $L$ and a sparse corruption matrix $S$. BOOOM uses $\widehat L=XQQ^\top$ with $Q\in\mathrm{St}(p,d)$. When $d=p$, this gives $\widehat L=X$ for every feasible $Q$.
 
 Simulations are conducted under multiple settings for $X$, with dimension $(n\times p)$ ∈ {($50\times 10$), ($70\times 20$), ($100\times 50$), ($100\times 100$)}.
 For each dimensional setting, we consider two choices of the rank of the low-rank component, namely $d=5$ and $d=10$.
@@ -242,7 +233,7 @@ For each dimensional setting, we consider two choices of the rank of the low-ran
 This simulation study evaluates the performance of BOOOM, FastICA, Infomax and Picard to solve the ICA problem.
 Given an observed data matrix $X = AS$, the goal is to estimate an unmixing matrix $W$ to recover signals $\hat{S} = WX$ by maximizing the log-cosh contrast function as follows:
 
-$$\max_{W \in \mathrm{St}(p,p)} \ \sum_{t=1}^{n} \sum_{i=1}^{p} \text{log cosh}(a_1 w_i^T x_t)$$
+$$\max_{W\in\mathrm{St}(p,p)}\ \frac{1}{n}\sum_{t=1}^{n}\sum_{i=1}^{p}\log\cosh(a_1 w_i^\top x_t)$$
 
 where $X\in  ℝ^{p\times n}$ is an observed data that constructed from an unknown mixing matrix $A \in  ℝ^{p\times p}$ and latent independent source signals $S \in  ℝ^{p\times n}$.
 $w_i$ refers to the $i$-th row of W, $x_t$ represents the $t$-th observations and $a_i>0$ is fixed at 1 in this experiments.
@@ -285,7 +276,7 @@ $$\min_{W \in \mathrm{St}(p,p)} \ \sum_{k=1}^{m} \Vert \text{offdiag}(W^TC_kW)\V
 
 $\text{offdiag}(\cdot)$ denotes the off-diagonal part of a matrix and $\Vert\cdot\Vert_F^{2}$ is the Frobenius norm.
 
-Simulations are conducted under four dimension settings, specified by the the matrix dimension $p$ and the number of matrices $m$ $(p,m)$ ∈ { $(20, 5)$, $(20, 100)$, $(50, 5)$, $(50, 10)$ }.
+Simulations are conducted under four dimension settings, specified by the the matrix dimension $p$ and the number of matrices $m$ $(p,m)$ ∈ { $(20, 5)$, $(20, 10)$, $(50, 5)$, $(50, 10)$ }.
 
 <p align="center">
   <img src="figures/Boxplots_AJD.png" width="85%">
@@ -294,7 +285,7 @@ Simulations are conducted under four dimension settings, specified by the the ma
 ---
 ##  Benchmark experiments 6:  Reduced Kohn-Sham Rayleigh-Ritz Optimization
 
-This experiment study evaluates the performance of BOOOM and Riemannian gradient descent on a reduced Kohn–Sham Rayleigh–Ritz optimization problem .
+This experiment compares BOOOM with Riemannian conjugate gradient on a reduced Kohn–Sham Rayleigh–Ritz optimization problem.
 
 Given a Kohn-Sham Hamiltonian $H^*$ and an otrhonormal basis $B \in ℝ^{N_g\times p}$ for a reduced subspace, the projected Hamiltonian is defined by 
 
@@ -321,7 +312,7 @@ $$\min_{Q \in \mathrm{St}(p,d)}\ \parallel X - XQQ^\top \parallel_F^{2} + \lambd
 where $\parallel·\parallel_{2,1}$ represents $L_{2,1}$ norm and $\mathcal{L}_{\mathrm{Fisher}}$ denotes Fisher discriminant loss. $\lambda_1, \lambda_2 \in \lbrace 10^0,10^1 \ldots,10^8\ \rbrace$
 
 
-Below is the pareto curve plot, showing the trade-off between misclassification rate and sparsity across different penalty parameter combinations.
+The Pareto plot shows the trade-off between the in-sample misclassification rate and the proportion of metabolites selected across tuning settings.
 
 <p align="center">
   <img src="figures/pareto_curves.png" width="85%">
@@ -329,8 +320,7 @@ Below is the pareto curve plot, showing the trade-off between misclassification 
 
 
 
-Below is the result for a selected optimal solution $(\lambda_1, \lambda_2): (10^6, 10^3)$, showing the top 20 metabolites ranked by importance.
-The importance score is measured by $L_2$ norm of the solutioin $Q$. This measrues contribution of metabolites on $XQ$
+The figure shows the top 20 metabolites for $(\lambda_1,\lambda_2)=(10^6,10^3)$, one of the Pareto-optimal settings shown above. Each metabolite is ranked by the Euclidean norm of its row of the loading matrix $Q$.
 
 
 <p align="center">
